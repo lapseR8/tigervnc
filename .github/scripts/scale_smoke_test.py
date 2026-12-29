@@ -121,6 +121,15 @@ def diagnose(hwnd, viewer, shots, tag):
     ImageGrab.grab().save(os.path.join(shots, tag + "-forced.png"))
 
 
+def double_click_title(hwnd):
+    left, top, _, _ = client_area(hwnd)
+    user32.SetCursorPos(left + 150, top - 12)
+    time.sleep(1)
+    for event in (2, 4, 2, 4):           # left button down, up, twice
+        user32.mouse_event(event, 0, 0, 0, 0)
+        time.sleep(0.05)
+
+
 def check(hwnd, shot_path):
     left, top, cw, ch = client_area(hwnd)
     if cw * HEIGHT > ch * WIDTH:
@@ -158,17 +167,15 @@ def main():
     exe, shots = sys.argv[1], sys.argv[2]
     os.makedirs(shots, exist_ok=True)
 
-    scaling = "0" if "--no-scaling" in sys.argv else "1"
     listener = socket.create_server(("127.0.0.1", 5999))
     threading.Thread(target=serve, args=(listener,), daemon=True).start()
 
     # A bare PATH shows up any DLL missing from the package
     env = dict(os.environ, PATH=os.environ["SystemRoot"] + r"\System32")
-    log = open(os.path.join(shots, "viewer-%s.log" % scaling), "w")
+    log = open(os.path.join(shots, "viewer.log"), "w")
     viewer = subprocess.Popen([os.path.abspath(exe), "-SecurityTypes=None",
-                               "-ReconnectOnError=0", "-RemoteResize=0",
-                               "-ScaleToWindow=" + scaling,
-                               "-Log=*:stderr:100", "127.0.0.1::5999"],
+                               "-ReconnectOnError=0",
+                               "-Log=*:stderr:30", "127.0.0.1::5999"],
                               env=env, stdout=log, stderr=log)
     try:
         hwnd = None
@@ -181,22 +188,14 @@ def main():
         assert hwnd, "viewer window not found"
         user32.SetForegroundWindow(hwnd)
 
-        if scaling == "0":
-            time.sleep(3)
-            user32.MoveWindow(hwnd, 20, 20, 560, 640, True)
-            time.sleep(3)
-            user32.ShowWindow(hwnd, 3)
-            time.sleep(5)
-            ImageGrab.grab().save(os.path.join(shots, "unscaled-max.png"))
-            diagnose(hwnd, viewer, shots, "unscaled")
-            return
-
         check(hwnd, os.path.join(shots, "1-initial.png"))
 
         user32.MoveWindow(hwnd, 20, 20, 560, 640, True)
         check(hwnd, os.path.join(shots, "2-narrow.png"))
 
-        user32.ShowWindow(hwnd, 3)       # maximise
+        double_click_title(hwnd)         # maximise, as a person would
+        time.sleep(2)
+        assert user32.IsZoomed(hwnd), "window did not maximise"
         check(hwnd, os.path.join(shots, "3-maximised.png"))
         print("PASS")
     except Exception:
