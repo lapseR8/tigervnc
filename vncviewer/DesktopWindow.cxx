@@ -175,6 +175,12 @@ DesktopWindow::DesktopWindow(int w, int h, CConn* cc_)
     if (scaling()) {
       // Keep the shape of the remote desktop, leaving room for borders
       fitSize(w, h, sw * 9 / 10, sh * 9 / 10, &w, &h);
+      // and centre it so that none of it starts out behind the taskbar
+      if (!force_position()) {
+        geom_x = sx + (sw - w) / 2;
+        geom_y = sy + (sh - h) / 2;
+        force_position(1);
+      }
     } else {
       if (w > sw)
         w = sw;
