@@ -25,12 +25,12 @@ jobs:
           pacman --sync --noconfirm --needed \
             mingw-w64-ucrt-x86_64-fltk1.3 mingw-w64-ucrt-x86_64-libjpeg-turbo \
             mingw-w64-ucrt-x86_64-gnutls mingw-w64-ucrt-x86_64-pixman \
-            mingw-w64-ucrt-x86_64-nettle mingw-w64-ucrt-x86_64-gmp \
+            \
             mingw-w64-ucrt-x86_64-gtest
       - name: Build
         run: |
           cmake -G "MSYS Makefiles" -DCMAKE_BUILD_TYPE=Release \
-            -DENABLE_NLS=OFF -DENABLE_GNUTLS=ON -DENABLE_NETTLE=ON \
+            -DENABLE_NLS=OFF -DENABLE_GNUTLS=ON -DENABLE_NETTLE=OFF \
             -S . -B build
           cmake --build build --target vncviewer scale -j4
       - name: Unit tests
