@@ -1,0 +1,56 @@
+name: Windows viewer
+
+on:
+  push:
+    branches: [feat/scale-to-window]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          update: true
+      - name: Install dependencies
+        run: |
+          pacman --sync --noconfirm --needed \
+            make mingw-w64-x86_64-toolchain mingw-w64-x86_64-cmake
+          pacman --sync --noconfirm --needed \
+            mingw-w64-x86_64-fltk1.3 mingw-w64-x86_64-libjpeg-turbo \
+            mingw-w64-x86_64-gnutls mingw-w64-x86_64-pixman \
+            mingw-w64-x86_64-nettle mingw-w64-x86_64-gmp \
+            mingw-w64-x86_64-gtest
+      - name: Build
+        run: |
+          cmake -G "MSYS Makefiles" -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_NLS=OFF -DENABLE_GNUTLS=ON -DENABLE_NETTLE=ON \
+            -S . -B build
+          cmake --build build --target vncviewer scale -j4
+      - name: Unit tests
+        run: ./build/tests/unit/scale.exe
+      - name: Collect the viewer and its DLLs
+        run: |
+          mkdir dist
+          cp build/vncviewer/vncviewer.exe LICENCE.TXT dist/
+          ldd dist/vncviewer.exe | awk '/\/mingw64\//{print $3}' | xargs -I{} cp {} dist/
+          ls dist
+      - name: Run against a test server
+        shell: pwsh
+        run: |
+          python -m pip install --quiet pillow
+          python .github/scripts/scale_smoke_test.py dist/vncviewer.exe shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TigerVNC-scaled-viewer
+          path: dist

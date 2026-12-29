@@ -57,6 +57,7 @@
 #include "vncviewer.h"
 
 #include "PlatformPixelBuffer.h"
+#include "Scale.h"
 
 #include <FL/fl_draw.H>
 #include <FL/fl_ask.H>
@@ -81,7 +82,7 @@ static core::LogWriter vlog("Viewport");
 
 // Menu constants
 
-enum { ID_DISCONNECT, ID_FULLSCREEN, ID_MINIMIZE, ID_RESIZE,
+enum { ID_DISCONNECT, ID_FULLSCREEN, ID_MINIMIZE, ID_RESIZE, ID_SCALE,
        ID_CTRL, ID_ALT, ID_CTRLALTDEL,
        ID_REFRESH, ID_OPTIONS, ID_INFO, ID_ABOUT };
 
@@ -188,6 +189,12 @@ void Viewport::updateWindow()
   core::Rect r;
 
   r = frameBuffer->getDamage();
+
+  if (isScaled() && !r.is_empty()) {
+    scaleRange(r.tl.x, r.br.x, w(), remoteWidth(), &r.tl.x, &r.br.x);
+    scaleRange(r.tl.y, r.br.y, h(), remoteHeight(), &r.tl.y, &r.br.y);
+  }
+
   damage(FL_DAMAGE_USER1, r.tl.x + x(), r.tl.y + y(), r.width(), r.height());
 }
 
@@ -245,6 +252,22 @@ void Viewport::setCursor()
       memcpy(buffer, data, width * height * 4);
       cursor = new Fl_RGB_Image(buffer, width, height, 4);
       cursorHotspot = hotspot;
+
+      // Keep the cursor in proportion to the scaled view
+      if (isScaled()) {
+        int cw = width * w() / remoteWidth();
+        int ch = height * h() / remoteHeight();
+        Fl_RGB_Image* scaled;
+
+        scaled = (Fl_RGB_Image*)cursor->copy(cw > 0 ? cw : 1,
+                                             ch > 0 ? ch : 1);
+        delete [] buffer;
+        delete cursor;
+        cursor = scaled;
+
+        cursorHotspot.x = hotspot.x * w() / remoteWidth();
+        cursorHotspot.y = hotspot.y * h() / remoteHeight();
+      }
     }
   }
 
@@ -392,6 +415,13 @@ void Viewport::draw(Surface* dst)
   if ((W == 0) || (H == 0))
     return;
 
+#if defined(WIN32)
+  if (isScaled()) {
+    frameBuffer->drawScaled(dst, x(), y(), w(), h(), X, Y, W, H);
+    return;
+  }
+#endif
+
   frameBuffer->draw(dst, X - x(), Y - y(), X, Y, W, H);
 }
 
@@ -409,7 +439,25 @@ void Viewport::draw()
 }
 
 
-void Viewport::resize(int x, int y, int w, int h)
+int Viewport::remoteWidth()
+{
+  return frameBuffer->width();
+}
+
+
+int Viewport::remoteHeight()
+{
+  return frameBuffer->height();
+}
+
+
+bool Viewport::isScaled()
+{
+  return (w() != remoteWidth()) || (h() != remoteHeight());
+}
+
+
+void Viewport::resizeFramebuffer(int w, int h)
 {
   if ((w != frameBuffer->width()) || (h != frameBuffer->height())) {
     vlog.debug("Resizing framebuffer from %dx%d to %dx%d",
@@ -419,8 +467,6 @@ void Viewport::resize(int x, int y, int w, int h)
     assert(frameBuffer);
     cc->setFramebuffer(frameBuffer);
   }
-
-  Fl_Widget::resize(x, y, w, h);
 }
 
 
@@ -652,7 +698,14 @@ void Viewport::flushPendingClipboard()
 void Viewport::handlePointerEvent(const core::Point& pos,
                                   uint16_t buttonMask)
 {
-  filterPointerEvent(pos, buttonMask);
+  core::Point remote(pos);
+
+  if (isScaled()) {
+    remote.x = unscaleCoord(pos.x, w(), remoteWidth());
+    remote.y = unscaleCoord(pos.y, h(), remoteHeight());
+  }
+
+  filterPointerEvent(remote, buttonMask);
 }
 
 
@@ -923,8 +976,13 @@ void Viewport::initContextMenu()
                 0, nullptr, (void*)ID_MINIMIZE, 0);
   fltk_menu_add(contextMenu, p_("ContextMenu|", "Resize &window to session"),
                 0, nullptr, (void*)ID_RESIZE,
-                (window()->fullscreen_active()?FL_MENU_INACTIVE:0) |
+                (window()->fullscreen_active()?FL_MENU_INACTIVE:0));
+#if defined(WIN32)
+  fltk_menu_add(contextMenu, p_("ContextMenu|", "Sca&le to window"),
+                0, nullptr, (void*)ID_SCALE,
+                FL_MENU_TOGGLE | (scaleToWindow?FL_MENU_VALUE:0) |
                 FL_MENU_DIVIDER);
+#endif
 
   fltk_menu_add(contextMenu, p_("ContextMenu|", "&Ctrl"),
                 0, nullptr, (void*)ID_CTRL,
@@ -1001,7 +1059,11 @@ void Viewport::popupContextMenu()
   case ID_RESIZE:
     if (window()->fullscreen_active())
       break;
-    window()->size(w(), h());
+    window()->size(remoteWidth(), remoteHeight());
+    break;
+  case ID_SCALE:
+    scaleToWindow.setParam(!scaleToWindow);
+    ((DesktopWindow*)window())->updateScaling();
     break;
   case ID_CTRL:
     if (m->value())

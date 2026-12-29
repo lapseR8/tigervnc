@@ -28,6 +28,7 @@
 #include <core/Exception.h>
 
 #include "Surface.h"
+#include "Scale.h"
 
 void Surface::clear(unsigned char r, unsigned char g, unsigned char b, unsigned char a)
 {
@@ -94,6 +95,43 @@ void Surface::draw(Surface* dst, int src_x, int src_y,
   fl_gc = origdc;
 
   DeleteDC(dstdc);
+}
+
+void Surface::drawScaled(Surface* dst, int dst_x, int dst_y,
+                         int scaled_w, int scaled_h,
+                         int clip_x, int clip_y, int clip_w, int clip_h)
+{
+  int x0, y0, x1, y1;
+
+  x0 = clip_x > dst_x ? clip_x : dst_x;
+  y0 = clip_y > dst_y ? clip_y : dst_y;
+  x1 = clip_x + clip_w;
+  y1 = clip_y + clip_h;
+  if (x1 > dst_x + scaled_w)
+    x1 = dst_x + scaled_w;
+  if (y1 > dst_y + scaled_h)
+    y1 = dst_y + scaled_h;
+
+  if (x0 < 0)
+    x0 = 0;
+  if (y0 < 0)
+    y0 = 0;
+  if (x1 > dst->width())
+    x1 = dst->width();
+  if (y1 > dst->height())
+    y1 = dst->height();
+
+  if ((x1 <= x0) || (y1 <= y0))
+    return;
+
+  // We access the bitmap memory directly, so GDI must be done with it
+  GdiFlush();
+
+  scaleArea((const uint32_t*)data, width(), height(), width(),
+            scaled_w, scaled_h,
+            x0 - dst_x, y0 - dst_y, x1 - dst_x, y1 - dst_y,
+            (uint32_t*)dst->data + (size_t)y0 * dst->width() + x0,
+            dst->width());
 }
 
 void Surface::blend(int /*src_x*/, int /*src_y*/,

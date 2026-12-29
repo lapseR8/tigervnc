@@ -44,6 +44,7 @@
 #include "vncviewer.h"
 #include "CConn.h"
 #include "Surface.h"
+#include "Scale.h"
 #include "Viewport.h"
 #include "touch.h"
 #include "fltk/event_dispatch_handler.h"
@@ -171,10 +172,15 @@ DesktopWindow::DesktopWindow(int w, int h, CConn* cc_)
   }
   if ((w > sw) || (h > sh)) {
     vlog.info(_("Reducing window size to fit on current monitor"));
-    if (w > sw)
-      w = sw;
-    if (h > sh)
-      h = sh;
+    if (scaling()) {
+      // Keep the shape of the remote desktop, leaving room for borders
+      fitSize(w, h, sw * 9 / 10, sh * 9 / 10, &w, &h);
+    } else {
+      if (w > sw)
+        w = sw;
+      if (h > sh)
+        h = sh;
+    }
   }
 
 #ifdef __APPLE__
@@ -363,7 +369,8 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
 {
   bool maximized;
 
-  if ((new_w == viewport->w()) && (new_h == viewport->h()))
+  if ((new_w == viewport->remoteWidth()) &&
+      (new_h == viewport->remoteHeight()))
     return;
 
   maximized = false;
@@ -404,14 +411,21 @@ void DesktopWindow::resizeFramebuffer(int new_w, int new_h)
   // If we're letting the viewport match the window perfectly, then
   // keep things that way for the new size, otherwise just keep things
   // like they are.
-  if (!fullscreen_active() && !maximized) {
+  if (!scaling() && !fullscreen_active() && !maximized) {
     if ((w() == viewport->w()) && (h() == viewport->h()))
       size(new_w, new_h);
   }
 
-  viewport->size(new_w, new_h);
+  viewport->resizeFramebuffer(new_w, new_h);
+  if (!scaling())
+    viewport->size(new_w, new_h);
 
   repositionWidgets();
+
+  if (scaling()) {
+    viewport->setCursor();
+    damage(FL_DAMAGE_SCROLL);
+  }
 }
 
 
@@ -441,8 +455,11 @@ void DesktopWindow::setCursorPos(const core::Point& pos)
     return;
   }
 #if defined(WIN32)
-  SetCursorPos(pos.x + x_root() + viewport->x(),
-               pos.y + y_root() + viewport->y());
+  // The server's position is in remote coordinates
+  SetCursorPos(pos.x * viewport->w() / viewport->remoteWidth() +
+               x_root() + viewport->x(),
+               pos.y * viewport->h() / viewport->remoteHeight() +
+               y_root() + viewport->y());
 #elif defined(__APPLE__)
   CGPoint new_pos;
   new_pos.x = pos.x + x_root() + viewport->x();
@@ -970,7 +987,7 @@ int DesktopWindow::handle(int event)
       }
 #endif
     }
-    if (fullscreen_active()) {
+    if (fullscreen_active() && !scaling()) {
       // calculate width of "edge" regions
       edge_scroll_size_x = w() / EDGE_SCROLL_SIZE;
       edge_scroll_size_y = h() / EDGE_SCROLL_SIZE;
@@ -1378,7 +1395,7 @@ void DesktopWindow::remoteResize()
   if (viewOnly)
     return;
 
-  if (!::remoteResize)
+  if (!::remoteResize || scaling())
     return;
   if (!cc->server.supportsSetDesktopSize)
     return;
@@ -1535,9 +1552,58 @@ void DesktopWindow::remoteResize()
 }
 
 
+bool DesktopWindow::scaling()
+{
+#if defined(WIN32)
+  return scaleToWindow;
+#else
+  return false;
+#endif
+}
+
+
+void DesktopWindow::updateScaling()
+{
+  repositionWidgets();
+  damage(FL_DAMAGE_SCROLL);
+  remoteResize();
+}
+
+
 void DesktopWindow::repositionWidgets()
 {
   int new_x, new_y;
+
+  if (scaling()) {
+    int sw, sh;
+    bool resized;
+
+    fitSize(viewport->remoteWidth(), viewport->remoteHeight(),
+            w(), h(), &sw, &sh);
+    resized = (sw != viewport->w()) || (sh != viewport->h());
+    new_x = (w() - sw) / 2;
+    new_y = (h() - sh) / 2;
+
+    hscroll->hide();
+    vscroll->hide();
+
+    if (resized || (new_x != viewport->x()) || (new_y != viewport->y())) {
+      viewport->resize(new_x, new_y, sw, sh);
+      damage(FL_DAMAGE_SCROLL);
+      if (resized)
+        viewport->setCursor();
+    }
+
+    return;
+  }
+
+  // Undo any earlier scaling
+  if ((viewport->w() != viewport->remoteWidth()) ||
+      (viewport->h() != viewport->remoteHeight())) {
+    viewport->size(viewport->remoteWidth(), viewport->remoteHeight());
+    viewport->setCursor();
+    damage(FL_DAMAGE_SCROLL);
+  }
 
   // Viewport position
 
@@ -1630,6 +1696,8 @@ void DesktopWindow::handleClose(Fl_Widget* /*wnd*/, void* /*data*/)
 void DesktopWindow::handleOptions(void *data)
 {
   DesktopWindow *self = (DesktopWindow*)data;
+
+  self->updateScaling();
 
   // Call fullscreen_on even if active since it handles
   // fullScreenMode

@@ -36,6 +36,10 @@ add_executable(pixelformat pixelformat.cxx)
 target_link_libraries(pixelformat rfb GTest::gtest_main)
 gtest_discover_tests(pixelformat)
 
+add_executable(scale scale.cxx ../../vncviewer/Scale.cxx)
+target_link_libraries(scale GTest::gtest_main)
+gtest_discover_tests(scale)
+
 add_executable(shortcuthandler shortcuthandler.cxx ../../vncviewer/ShortcutHandler.cxx)
 target_link_libraries(shortcuthandler core ${Intl_LIBRARIES} GTest::gtest_main)
 gtest_discover_tests(shortcuthandler)

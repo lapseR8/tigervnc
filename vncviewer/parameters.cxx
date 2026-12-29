@@ -185,6 +185,12 @@ core::BoolParameter
                true);
 
 core::BoolParameter
+  scaleToWindow("ScaleToWindow",
+                "Scale the remote desktop to fit the local window. "
+                "Takes precedence over RemoteResize (Windows only)",
+                true);
+
+core::BoolParameter
   viewOnly("ViewOnly",
            "Don't send any mouse or keyboard events to the server",
            false);
@@ -271,6 +277,7 @@ static core::VoidParameter* parameterArray[] = {
   &fullScreen,
   &fullScreenMode,
   &fullScreenSelectedMonitors,
+  &scaleToWindow,
   /* Input */
   &viewOnly,
   &emulateMiddleButton,

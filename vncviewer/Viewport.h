@@ -57,6 +57,12 @@ public:
 
   void draw(Surface* dst);
 
+  // Size of the remote framebuffer, which differs from the size of this
+  // widget when the view is scaled
+  int remoteWidth();
+  int remoteHeight();
+  void resizeFramebuffer(int w, int h);
+
   // Clipboard events
   void handleClipboardRequest();
   void handleClipboardAnnounce(bool available);
@@ -66,7 +72,6 @@ public:
 
   void draw() override;
 
-  void resize(int x, int y, int w, int h) override;
 
   int handle(int event) override;
 
@@ -76,6 +81,8 @@ protected:
 
 private:
   bool hasFocus();
+
+  bool isScaled();
 
   // Show the currently set (or system) cursor
   void showCursor();

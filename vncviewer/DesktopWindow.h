@@ -76,6 +76,9 @@ public:
   void draw() override;
   void resize(int x, int y, int w, int h) override;
 
+  // Apply a change of the ScaleToWindow setting
+  void updateScaling();
+
   int handle(int event) override;
 
   void fullscreen_on();
@@ -108,6 +111,9 @@ private:
   void remoteResize();
 
   void repositionWidgets();
+
+  // Should the remote desktop be resized to fit the window?
+  static bool scaling();
 
   static void handleClose(Fl_Widget *wnd, void *data);
 
