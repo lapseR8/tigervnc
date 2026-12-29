@@ -190,6 +190,12 @@ core::BoolParameter
                 "Takes precedence over RemoteResize (Windows and macOS)",
                 true);
 
+core::IntParameter
+  wheelSteps("WheelSteps",
+             "Scroll steps sent to the server for each notch of the mouse "
+             "wheel. 0 follows the lines per notch setting in Windows",
+             0, 0, 100);
+
 core::BoolParameter
   viewOnly("ViewOnly",
            "Don't send any mouse or keyboard events to the server",
@@ -281,6 +287,7 @@ static core::VoidParameter* parameterArray[] = {
   /* Input */
   &viewOnly,
   &emulateMiddleButton,
+  &wheelSteps,
   &alwaysCursor,
   &cursorType,
   &acceptClipboard,
@@ -534,6 +541,27 @@ void saveHistoryToRegKey(const std::list<std::string>& serverHistory)
   res = RegCloseKey(hKey);
   if (res != ERROR_SUCCESS)
     throw core::win32_error(_("Failed to close registry key"), res);
+}
+
+// Saves just this setting, so that a choice made while connected is kept
+void saveWheelStepsToRegKey() {
+  HKEY hKey;
+
+  LONG res = RegCreateKeyExW(HKEY_CURRENT_USER,
+                             L"Software\\TigerVNC\\vncviewer", 0, nullptr,
+                             REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, nullptr,
+                             &hKey, nullptr);
+  if (res != ERROR_SUCCESS)
+    throw core::win32_error(_("Failed to create registry key"), res);
+
+  try {
+    setKeyInt("WheelSteps", wheelSteps, &hKey);
+  } catch (std::exception&) {
+    RegCloseKey(hKey);
+    throw;
+  }
+
+  RegCloseKey(hKey);
 }
 
 static void saveToReg(const char* servername) {

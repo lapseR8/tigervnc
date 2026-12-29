@@ -59,6 +59,7 @@ extern core::StringParameter desktopSize;
 extern core::StringParameter geometry;
 extern core::BoolParameter remoteResize;
 extern core::BoolParameter scaleToWindow;
+extern core::IntParameter wheelSteps;
 
 extern core::BoolParameter listenMode;
 
@@ -89,6 +90,7 @@ char* loadViewerParameters(const char *filename);
 #ifdef _WIN32
 std::list<std::string> loadHistoryFromRegKey();
 void saveHistoryToRegKey(const std::list<std::string>& serverHistory);
+void saveWheelStepsToRegKey();
 #endif
 
 #endif

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import winreg
 from ctypes import wintypes
 
 from PIL import ImageGrab
@@ -18,6 +19,7 @@ WIDTH, HEIGHT = 3024, 1964
 COLOURS = [(220, 40, 40), (40, 180, 40), (40, 80, 220), (230, 200, 30)]
 
 pointer = []
+buttons = []
 
 
 def frame():
@@ -67,8 +69,9 @@ def serve(listener):
         elif kind == 4:                  # KeyEvent
             read(7)
         elif kind == 5:                  # PointerEvent
-            _, x, y = struct.unpack(">BHH", read(5))
+            mask, x, y = struct.unpack(">BHH", read(5))
             pointer.append((x, y))
+            buttons.append(mask)
         elif kind == 6:                  # ClientCutText
             length = struct.unpack(">3xi", read(7))[0]
             read(abs(length))
@@ -163,31 +166,129 @@ def check(hwnd, shot_path):
             "pointer: got %s, wanted about %s" % (got, want)
 
 
+WHEEL, HWHEEL = 0x0800, 0x1000
+WHEEL_UP, WHEEL_DOWN, WHEEL_RIGHT = 1 << 3, 1 << 4, 1 << 6
+
+
+def system_parameter(action):
+    value = ctypes.c_uint()
+    user32.SystemParametersInfoW(action, 0, ctypes.byref(value), 0)
+    return value.value
+
+
+def scroll(hwnd, flag, deltas, bit, want, what):
+    """Turn the wheel and count the presses of each wheel button received."""
+    left, top, cw, ch = client_area(hwnd)
+    user32.SetForegroundWindow(hwnd)
+    user32.SetCursorPos(left + cw // 2, top + ch // 2)
+    time.sleep(1)
+    buttons.clear()
+    for delta in deltas:
+        user32.mouse_event(flag, 0, 0, delta, 0)
+        time.sleep(0.3)
+    time.sleep(1.5)
+    seen = list(buttons)
+    presses = {b: sum(1 for old, new in zip([0] + seen, seen)
+                      if new & b and not old & b)
+               for b in (1 << 3, 1 << 4, 1 << 5, 1 << 6)}
+    print("%s: %d steps (wanted %d)" % (what, presses[bit], want))
+    assert presses[bit] == want, "%s: %s" % (what, presses)
+    assert sum(presses.values()) == want, "%s: stray steps %s" % (what, presses)
+
+
+def key(*codes):
+    for code in codes:
+        user32.keybd_event(code, 0, 0, 0)
+    for code in reversed(codes):
+        user32.keybd_event(code, 0, 2, 0)
+    time.sleep(0.5)
+
+
+def saved_wheel_steps():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\TigerVNC\vncviewer") as handle:
+            return winreg.QueryValueEx(handle, "WheelSteps")[0]
+    except FileNotFoundError:
+        return None
+
+
+def launch(exe, log, extra=()):
+    # A bare PATH shows up any DLL missing from the package
+    env = dict(os.environ, PATH=os.environ["SystemRoot"] + r"\System32")
+    viewer = subprocess.Popen([os.path.abspath(exe), "-SecurityTypes=None",
+                               "-ReconnectOnError=0",
+                               "-Log=*:stderr:30", *extra,
+                               "127.0.0.1::5999"],
+                              env=env, stdout=log, stderr=log)
+    for _ in range(30):
+        time.sleep(1)
+        assert viewer.poll() is None, "viewer exited: %s" % viewer.returncode
+        hwnd = find_window(viewer.pid)
+        if hwnd:
+            user32.SetForegroundWindow(hwnd)
+            time.sleep(3)
+            return viewer, hwnd
+    raise AssertionError("viewer window not found")
+
+
+def check_scrolling(exe, log, shots, viewer, hwnd):
+    lines, chars = system_parameter(0x68), system_parameter(0x6C)
+
+    scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, lines, "one notch down")
+    scroll(hwnd, WHEEL, [120], WHEEL_UP, lines, "one notch up")
+    scroll(hwnd, WHEEL, [-360], WHEEL_DOWN, 3 * lines, "fast spin")
+    scroll(hwnd, WHEEL, [-40, -40, -40], WHEEL_DOWN, lines, "fine wheel")
+    scroll(hwnd, HWHEEL, [120], WHEEL_RIGHT, chars, "sideways")
+
+    user32.SystemParametersInfoW(0x69, 7, None, 0)
+    try:
+        scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, 7, "Windows set to 7 lines")
+    finally:
+        user32.SystemParametersInfoW(0x69, lines, None, 0)
+
+    # Pick "10 steps per notch" from the context menu with the keyboard
+    ctrl, alt, down, right, enter = 0x11, 0x12, 0x28, 0x27, 0x0D
+    key(ctrl, alt, ord("M"))
+    for _ in range(6):
+        key(down)
+    key(right)
+    for _ in range(3):
+        key(down)
+    ImageGrab.grab().save(os.path.join(shots, "4-menu.png"))
+    key(enter)
+    assert saved_wheel_steps() == 10, "saved: %s" % saved_wheel_steps()
+    scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, 10, "menu set to 10")
+
+    viewer.kill()
+    viewer.wait()
+    viewer, hwnd = launch(exe, log)
+    try:
+        scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, 10, "after restarting")
+    finally:
+        viewer.kill()
+        viewer.wait()
+
+
+def serve_forever(listener):
+    while True:
+        try:
+            serve(listener)
+        except (ConnectionError, OSError):
+            pass
+
+
 def main():
     exe, shots = sys.argv[1], sys.argv[2]
     os.makedirs(shots, exist_ok=True)
 
     listener = socket.create_server(("127.0.0.1", 5999))
-    threading.Thread(target=serve, args=(listener,), daemon=True).start()
+    threading.Thread(target=serve_forever, args=(listener,),
+                     daemon=True).start()
 
-    # A bare PATH shows up any DLL missing from the package
-    env = dict(os.environ, PATH=os.environ["SystemRoot"] + r"\System32")
     log = open(os.path.join(shots, "viewer.log"), "w")
-    viewer = subprocess.Popen([os.path.abspath(exe), "-SecurityTypes=None",
-                               "-ReconnectOnError=0",
-                               "-Log=*:stderr:30", "127.0.0.1::5999"],
-                              env=env, stdout=log, stderr=log)
+    viewer, hwnd = launch(exe, log)
     try:
-        hwnd = None
-        for _ in range(30):
-            time.sleep(1)
-            assert viewer.poll() is None, "viewer exited: %s" % viewer.returncode
-            hwnd = find_window(viewer.pid)
-            if hwnd:
-                break
-        assert hwnd, "viewer window not found"
-        user32.SetForegroundWindow(hwnd)
-
         check(hwnd, os.path.join(shots, "1-initial.png"))
 
         user32.MoveWindow(hwnd, 20, 20, 560, 640, True)
@@ -197,10 +298,12 @@ def main():
         time.sleep(2)
         assert user32.IsZoomed(hwnd), "window did not maximise"
         check(hwnd, os.path.join(shots, "3-maximised.png"))
+
+        check_scrolling(exe, log, shots, viewer, hwnd)
         print("PASS")
     except Exception:
         ImageGrab.grab().save(os.path.join(shots, "failure.png"))
-        if hwnd:
+        if viewer.poll() is None:
             diagnose(hwnd, viewer, shots, "failure")
         log.flush()
         with open(log.name) as f:

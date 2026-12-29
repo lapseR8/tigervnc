@@ -83,6 +83,7 @@ static core::LogWriter vlog("Viewport");
 // Menu constants
 
 enum { ID_DISCONNECT, ID_FULLSCREEN, ID_MINIMIZE, ID_RESIZE, ID_SCALE,
+       ID_SCROLL_AUTO, ID_SCROLL_1, ID_SCROLL_5, ID_SCROLL_10, ID_SCROLL_20,
        ID_CTRL, ID_ALT, ID_CTRLALTDEL,
        ID_REFRESH, ID_OPTIONS, ID_INFO, ID_ABOUT };
 
@@ -93,6 +94,39 @@ static const int FAKE_DEL_KEY_CODE = 0x10003;
 
 // Used for fake key presses for lock key sync
 static const int FAKE_KEY_CODE = 0xffff;
+
+// Number of scroll steps to send for a wheel event of the given size
+static int scrollSteps(int delta, bool horizontal)
+{
+  int notches, perNotch;
+
+  if (delta == 0)
+    return 0;
+
+#if defined(WIN32)
+  // FLTK gives the number of notches turned, and Windows says how far
+  // each one should scroll
+  UINT lines = 3;
+
+  SystemParametersInfo(horizontal ? SPI_GETWHEELSCROLLCHARS
+                                  : SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
+
+  notches = abs(delta);
+  // Windows can also be set to scroll a whole page per notch
+  perNotch = (lines == WHEEL_PAGESCROLL) ? 20 : lines;
+#else
+  // Elsewhere the size of the delta is not a notch count
+  (void)horizontal;
+  notches = 1;
+  perNotch = 1;
+#endif
+
+  if (wheelSteps != 0)
+    perNotch = wheelSteps;
+
+  // Don't flood the server if the wheel is spun very hard
+  return (notches * perNotch > 200) ? 200 : notches * perNotch;
+}
 
 Viewport::Viewport(int w, int h, CConn* cc_)
   : Fl_Widget(0, 0, w, h), cc(cc_), frameBuffer(nullptr),
@@ -549,21 +583,27 @@ int Viewport::handle(int event)
 #endif
 
     if (event == FL_MOUSEWHEEL) {
-      wheelMask = 0;
-      if (Fl::event_dy() < 0)
-        wheelMask |= 1 << 3;
-      if (Fl::event_dy() > 0)
-        wheelMask |= 1 << 4;
-      if (Fl::event_dx() < 0)
-        wheelMask |= 1 << 5;
-      if (Fl::event_dx() > 0)
-        wheelMask |= 1 << 6;
+      int dx, dy, stepsX, stepsY;
 
-      // A quick press of the wheel "button", followed by a immediate
-      // release below
-      handlePointerEvent({Fl::event_x() - x(), Fl::event_y() - y()},
-                         buttonMask | wheelMask);
-    } 
+      dx = Fl::event_dx();
+      dy = Fl::event_dy();
+      stepsX = scrollSteps(dx, true);
+      stepsY = scrollSteps(dy, false);
+
+      // Each step is a quick press and release of a wheel "button"
+      for (int i = 0; (i < stepsX) || (i < stepsY); i++) {
+        wheelMask = 0;
+        if (i < stepsY)
+          wheelMask |= (dy < 0) ? 1 << 3 : 1 << 4;
+        if (i < stepsX)
+          wheelMask |= (dx < 0) ? 1 << 5 : 1 << 6;
+
+        handlePointerEvent({Fl::event_x() - x(), Fl::event_y() - y()},
+                           buttonMask | wheelMask);
+        handlePointerEvent({Fl::event_x() - x(), Fl::event_y() - y()},
+                           buttonMask);
+      }
+    }
 
     handlePointerEvent({Fl::event_x() - x(), Fl::event_y() - y()}, buttonMask);
     return 1;
@@ -987,8 +1027,26 @@ void Viewport::initContextMenu()
 #if defined(WIN32) || defined(__APPLE__)
   fltk_menu_add(contextMenu, p_("ContextMenu|", "Sca&le to window"),
                 0, nullptr, (void*)ID_SCALE,
-                FL_MENU_TOGGLE | (scaleToWindow?FL_MENU_VALUE:0) |
-                FL_MENU_DIVIDER);
+                FL_MENU_TOGGLE | (scaleToWindow?FL_MENU_VALUE:0));
+
+  // Not fltk_menu_add(), as here the slash is meant to make a submenu
+  const struct { const char* label; int id; int steps; } speeds[] = {
+    { "Scroll s&peed/Match Windows", ID_SCROLL_AUTO, 0 },
+    { "Scroll s&peed/1 step per notch", ID_SCROLL_1, 1 },
+    { "Scroll s&peed/5 steps per notch", ID_SCROLL_5, 5 },
+    { "Scroll s&peed/10 steps per notch", ID_SCROLL_10, 10 },
+    { "Scroll s&peed/20 steps per notch", ID_SCROLL_20, 20 },
+  };
+
+  for (const auto& speed : speeds)
+    contextMenu->add(speed.label, 0, nullptr, (void*)(intptr_t)speed.id,
+                     FL_MENU_RADIO |
+                     (wheelSteps == speed.steps ? FL_MENU_VALUE : 0));
+
+  // Keep the divider below the submenu
+  int index = contextMenu->find_index("Scroll s&peed");
+  if (index >= 0)
+    contextMenu->mode(index, contextMenu->mode(index) | FL_MENU_DIVIDER);
 #endif
 
   fltk_menu_add(contextMenu, p_("ContextMenu|", "&Ctrl"),
@@ -1072,6 +1130,23 @@ void Viewport::popupContextMenu()
     scaleToWindow.setParam(!scaleToWindow);
     ((DesktopWindow*)window())->updateScaling();
     break;
+  case ID_SCROLL_AUTO:
+  case ID_SCROLL_1:
+  case ID_SCROLL_5:
+  case ID_SCROLL_10:
+  case ID_SCROLL_20: {
+    const int steps[] = { 0, 1, 5, 10, 20 };
+
+    wheelSteps.setParam(steps[m->argument() - ID_SCROLL_AUTO]);
+#if defined(WIN32)
+    try {
+      saveWheelStepsToRegKey();
+    } catch (std::exception& e) {
+      vlog.error("%s", e.what());
+    }
+#endif
+    break;
+  }
   case ID_CTRL:
     if (m->value())
       sendKeyPress(FAKE_CTRL_KEY_CODE, 0x1d, XK_Control_L);
