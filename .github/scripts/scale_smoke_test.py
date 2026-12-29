@@ -106,6 +106,21 @@ def client_area(hwnd):
     return origin.x, origin.y, rect.right, rect.bottom
 
 
+def diagnose(hwnd, viewer, shots, tag):
+    result = ctypes.c_size_t()
+    answered = user32.SendMessageTimeoutW(hwnd, 0, 0, 0, 2, 3000,
+                                          ctypes.byref(result))
+    print(tag, "alive:", viewer.poll() is None,
+          "answers messages:", bool(answered),
+          "hung:", bool(user32.IsHungAppWindow(hwnd)),
+          "client:", client_area(hwnd))
+    time.sleep(3)
+    ImageGrab.grab().save(os.path.join(shots, tag + "-later.png"))
+    user32.RedrawWindow(hwnd, None, None, 0x0001 | 0x0004 | 0x0100)
+    time.sleep(2)
+    ImageGrab.grab().save(os.path.join(shots, tag + "-forced.png"))
+
+
 def check(hwnd, shot_path):
     left, top, cw, ch = client_area(hwnd)
     if cw * HEIGHT > ch * WIDTH:
@@ -143,14 +158,18 @@ def main():
     exe, shots = sys.argv[1], sys.argv[2]
     os.makedirs(shots, exist_ok=True)
 
+    scaling = "0" if "--no-scaling" in sys.argv else "1"
     listener = socket.create_server(("127.0.0.1", 5999))
     threading.Thread(target=serve, args=(listener,), daemon=True).start()
 
     # A bare PATH shows up any DLL missing from the package
     env = dict(os.environ, PATH=os.environ["SystemRoot"] + r"\System32")
+    log = open(os.path.join(shots, "viewer-%s.log" % scaling), "w")
     viewer = subprocess.Popen([os.path.abspath(exe), "-SecurityTypes=None",
-                               "-ReconnectOnError=0", "127.0.0.1::5999"],
-                              env=env)
+                               "-ReconnectOnError=0", "-RemoteResize=0",
+                               "-ScaleToWindow=" + scaling,
+                               "-Log=*:stderr:100", "127.0.0.1::5999"],
+                              env=env, stdout=log, stderr=log)
     try:
         hwnd = None
         for _ in range(30):
@@ -162,6 +181,16 @@ def main():
         assert hwnd, "viewer window not found"
         user32.SetForegroundWindow(hwnd)
 
+        if scaling == "0":
+            time.sleep(3)
+            user32.MoveWindow(hwnd, 20, 20, 560, 640, True)
+            time.sleep(3)
+            user32.ShowWindow(hwnd, 3)
+            time.sleep(5)
+            ImageGrab.grab().save(os.path.join(shots, "unscaled-max.png"))
+            diagnose(hwnd, viewer, shots, "unscaled")
+            return
+
         check(hwnd, os.path.join(shots, "1-initial.png"))
 
         user32.MoveWindow(hwnd, 20, 20, 560, 640, True)
@@ -172,6 +201,11 @@ def main():
         print("PASS")
     except Exception:
         ImageGrab.grab().save(os.path.join(shots, "failure.png"))
+        if hwnd:
+            diagnose(hwnd, viewer, shots, "failure")
+        log.flush()
+        with open(log.name) as f:
+            print("".join(f.readlines()[-30:]))
         raise
     finally:
         viewer.kill()
