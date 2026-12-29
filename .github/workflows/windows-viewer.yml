@@ -21,18 +21,38 @@ jobs:
       - name: Install dependencies
         run: |
           pacman --sync --noconfirm --needed \
-            make mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-cmake
+            make m4 mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-cmake
           pacman --sync --noconfirm --needed \
             mingw-w64-ucrt-x86_64-fltk1.3 mingw-w64-ucrt-x86_64-libjpeg-turbo \
             mingw-w64-ucrt-x86_64-gnutls mingw-w64-ucrt-x86_64-pixman \
             \
             mingw-w64-ucrt-x86_64-gtest
+      # MSYS2 ships only Nettle 4.0, which 1.16.2 cannot compile against. Without
+      # Nettle the viewer loses RA2 and DH, the sign-in macOS uses.
+      - name: Build Nettle 3.10.2 (static)
+        run: |
+          curl -sSfLO https://ftp.gnu.org/gnu/nettle/nettle-3.10.2.tar.gz
+          echo "fe9ff51cb1f2abb5e65a6b8c10a92da0ab5ab6eaf26e7fc2b675c45f1fb519b5  nettle-3.10.2.tar.gz" | sha256sum -c
+          tar xzf nettle-3.10.2.tar.gz
+          prefix="$PWD/nettle3"
+          cd nettle-3.10.2
+          ./configure --prefix="$prefix" --libdir="$prefix/lib" \
+            --disable-shared --disable-documentation --disable-openssl
+          make -j4
+          make install
       - name: Build
         run: |
+          n="$PWD/nettle3"
+          export PKG_CONFIG_PATH="$n/lib/pkgconfig:$PKG_CONFIG_PATH"
           cmake -G "MSYS Makefiles" -DCMAKE_BUILD_TYPE=Release \
-            -DENABLE_NLS=OFF -DENABLE_GNUTLS=ON -DENABLE_NETTLE=OFF \
+            -DENABLE_NLS=OFF -DENABLE_GNUTLS=ON -DENABLE_NETTLE=ON \
+            -DNettle_INCLUDE_DIR="$(cygpath -m "$n/include")" \
+            -DNettle_LIBRARY="$(cygpath -m "$n/lib/libnettle.a")" \
+            -DHogweed_LIBRARY="$(cygpath -m "$n/lib/libhogweed.a")" \
             -S . -B build
           cmake --build build --target vncviewer scale -j4
+      - name: Check that the macOS sign-in type is built in
+        run: grep -a -q 'RA2ne_256, DH' build/vncviewer/vncviewer.exe
       - name: Unit tests
         run: ./build/tests/unit/scale.exe
       - name: Collect the viewer and its DLLs
