@@ -187,6 +187,9 @@ bool CConnection::processVersionMsg()
 
   server.setVersion(majorVersion, minorVersion);
 
+  // Note this before the version is capped below
+  server.isAppleServer = server.isVersion(3,889);
+
   vlog.info("Server supports RFB protocol version %d.%d",
             server.majorVersion, server.minorVersion);
 

@@ -37,7 +37,7 @@ using namespace rfb;
 static core::LogWriter vlog("ServerParams");
 
 ServerParams::ServerParams()
-  : majorVersion(0), minorVersion(0),
+  : majorVersion(0), minorVersion(0), isAppleServer(false),
     supportsQEMUKeyEvent(false),
     supportsSetDesktopSize(false), supportsFence(false),
     supportsContinuousUpdates(false), supportsExtendedMouseButtons(false),

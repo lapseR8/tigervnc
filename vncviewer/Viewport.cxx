@@ -84,6 +84,7 @@ static core::LogWriter vlog("Viewport");
 
 enum { ID_DISCONNECT, ID_FULLSCREEN, ID_MINIMIZE, ID_RESIZE, ID_SCALE,
        ID_SCROLL_AUTO, ID_SCROLL_1, ID_SCROLL_5, ID_SCROLL_10, ID_SCROLL_20,
+       ID_SCROLL_40, ID_SCROLL_80,
        ID_CTRL, ID_ALT, ID_CTRLALTDEL,
        ID_REFRESH, ID_OPTIONS, ID_INFO, ID_ABOUT };
 
@@ -96,7 +97,7 @@ static const int FAKE_DEL_KEY_CODE = 0x10003;
 static const int FAKE_KEY_CODE = 0xffff;
 
 // Number of scroll steps to send for a wheel event of the given size
-static int scrollSteps(int delta, bool horizontal)
+static int scrollSteps(int delta, bool horizontal, bool appleServer)
 {
   int notches, perNotch;
 
@@ -114,9 +115,15 @@ static int scrollSteps(int delta, bool horizontal)
   notches = abs(delta);
   // Windows can also be set to scroll a whole page per notch
   perNotch = (lines == WHEEL_PAGESCROLL) ? 20 : lines;
+
+  // macOS screen sharing moves only a few pixels for each step, so it
+  // takes about four of them to cover a line of text
+  if (appleServer)
+    perNotch *= 4;
 #else
   // Elsewhere the size of the delta is not a notch count
   (void)horizontal;
+  (void)appleServer;
   notches = 1;
   perNotch = 1;
 #endif
@@ -587,8 +594,8 @@ int Viewport::handle(int event)
 
       dx = Fl::event_dx();
       dy = Fl::event_dy();
-      stepsX = scrollSteps(dx, true);
-      stepsY = scrollSteps(dy, false);
+      stepsX = scrollSteps(dx, true, cc->server.isAppleServer);
+      stepsY = scrollSteps(dy, false, cc->server.isAppleServer);
 
       // Each step is a quick press and release of a wheel "button"
       for (int i = 0; (i < stepsX) || (i < stepsY); i++) {
@@ -1036,6 +1043,8 @@ void Viewport::initContextMenu()
     { "Scroll s&peed/5 steps per notch", ID_SCROLL_5, 5 },
     { "Scroll s&peed/10 steps per notch", ID_SCROLL_10, 10 },
     { "Scroll s&peed/20 steps per notch", ID_SCROLL_20, 20 },
+    { "Scroll s&peed/40 steps per notch", ID_SCROLL_40, 40 },
+    { "Scroll s&peed/80 steps per notch", ID_SCROLL_80, 80 },
   };
 
   for (const auto& speed : speeds)
@@ -1134,8 +1143,10 @@ void Viewport::popupContextMenu()
   case ID_SCROLL_1:
   case ID_SCROLL_5:
   case ID_SCROLL_10:
-  case ID_SCROLL_20: {
-    const int steps[] = { 0, 1, 5, 10, 20 };
+  case ID_SCROLL_20:
+  case ID_SCROLL_40:
+  case ID_SCROLL_80: {
+    const int steps[] = { 0, 1, 5, 10, 20, 40, 80 };
 
     wheelSteps.setParam(steps[m->argument() - ID_SCROLL_AUTO]);
 #if defined(WIN32)

@@ -20,6 +20,7 @@ COLOURS = [(220, 40, 40), (40, 180, 40), (40, 80, 220), (230, 200, 30)]
 
 pointer = []
 buttons = []
+greeting = [b"RFB 003.008\n"]
 
 
 def frame():
@@ -41,7 +42,7 @@ def serve(listener):
             raise ConnectionError("viewer disconnected")
         return data
 
-    conn.sendall(b"RFB 003.008\n")
+    conn.sendall(greeting[0])
     read(12)
     conn.sendall(bytes((1, 1)))          # one security type: None
     read(1)
@@ -265,6 +266,25 @@ def check_scrolling(exe, log, shots, viewer, hwnd):
     viewer, hwnd = launch(exe, log)
     try:
         scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, 10, "after restarting")
+    finally:
+        viewer.kill()
+        viewer.wait()
+
+    # macOS announces itself as 3.889 and needs many more steps
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\TigerVNC\vncviewer",
+                        0, winreg.KEY_SET_VALUE) as handle:
+        winreg.DeleteValue(handle, "WheelSteps")
+    greeting[0] = b"RFB 003.889\n"
+    viewer, hwnd = launch(exe, log)
+    try:
+        scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, 4 * lines, "Mac, one notch")
+        scroll(hwnd, WHEEL, [360], WHEEL_UP, 12 * lines, "Mac, fast spin")
+        scroll(hwnd, HWHEEL, [120], WHEEL_RIGHT, 4 * chars, "Mac, sideways")
+        user32.SystemParametersInfoW(0x69, 5, None, 0)
+        try:
+            scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, 20, "Mac, 5 lines")
+        finally:
+            user32.SystemParametersInfoW(0x69, lines, None, 0)
     finally:
         viewer.kill()
         viewer.wait()

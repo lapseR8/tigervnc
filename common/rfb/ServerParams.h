@@ -39,6 +39,9 @@ namespace rfb {
     int majorVersion;
     int minorVersion;
 
+    // Apple's screen sharing server, which announces version 3.889
+    bool isAppleServer;
+
     void setVersion(int major, int minor) {
       majorVersion = major; minorVersion = minor;
     }
