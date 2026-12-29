@@ -117,9 +117,9 @@ static int scrollSteps(int delta, bool horizontal, bool appleServer)
   perNotch = (lines == WHEEL_PAGESCROLL) ? 20 : lines;
 
   // macOS screen sharing moves only a few pixels for each step, so it
-  // takes several for each line. 6.4 was settled on by trying it.
+  // takes several for each line. 8.4 was settled on by trying it.
   if (appleServer)
-    perNotch = (perNotch * 32 + 2) / 5;
+    perNotch = (perNotch * 42 + 2) / 5;
 #else
   // Elsewhere the size of the delta is not a notch count
   (void)horizontal;
@@ -132,7 +132,7 @@ static int scrollSteps(int delta, bool horizontal, bool appleServer)
     perNotch = wheelSteps;
 
   // Don't flood the server if the wheel is spun very hard
-  return (notches * perNotch > 400) ? 400 : notches * perNotch;
+  return (notches * perNotch > 500) ? 500 : notches * perNotch;
 }
 
 Viewport::Viewport(int w, int h, CConn* cc_)

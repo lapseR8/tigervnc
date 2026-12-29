@@ -278,7 +278,7 @@ def check_scrolling(exe, log, shots, viewer, hwnd):
     viewer, hwnd = launch(exe, log)
 
     def mac(n):
-        return (n * 32 + 2) // 5
+        return (n * 42 + 2) // 5
 
     try:
         scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, mac(lines), "Mac, one notch")
@@ -286,7 +286,7 @@ def check_scrolling(exe, log, shots, viewer, hwnd):
         scroll(hwnd, HWHEEL, [120], WHEEL_RIGHT, mac(chars), "Mac, sideways")
         user32.SystemParametersInfoW(0x69, 5, None, 0)
         try:
-            scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, 32, "Mac, 5 lines")
+            scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, 42, "Mac, 5 lines")
         finally:
             user32.SystemParametersInfoW(0x69, lines, None, 0)
     finally:
