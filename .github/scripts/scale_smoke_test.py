@@ -276,13 +276,17 @@ def check_scrolling(exe, log, shots, viewer, hwnd):
         winreg.DeleteValue(handle, "WheelSteps")
     greeting[0] = b"RFB 003.889\n"
     viewer, hwnd = launch(exe, log)
+
+    def mac(n):
+        return (n * 32 + 2) // 5
+
     try:
-        scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, 4 * lines, "Mac, one notch")
-        scroll(hwnd, WHEEL, [360], WHEEL_UP, 12 * lines, "Mac, fast spin")
-        scroll(hwnd, HWHEEL, [120], WHEEL_RIGHT, 4 * chars, "Mac, sideways")
+        scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, mac(lines), "Mac, one notch")
+        scroll(hwnd, WHEEL, [360], WHEEL_UP, 3 * mac(lines), "Mac, fast spin")
+        scroll(hwnd, HWHEEL, [120], WHEEL_RIGHT, mac(chars), "Mac, sideways")
         user32.SystemParametersInfoW(0x69, 5, None, 0)
         try:
-            scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, 20, "Mac, 5 lines")
+            scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, 32, "Mac, 5 lines")
         finally:
             user32.SystemParametersInfoW(0x69, lines, None, 0)
     finally:
