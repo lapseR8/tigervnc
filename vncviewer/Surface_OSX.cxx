@@ -175,6 +175,33 @@ void Surface::draw(Surface* dst, int src_x, int src_y,
   CGContextRelease(bitmap);
 }
 
+void Surface::drawScaled(int dst_x, int dst_y, int scaled_w, int scaled_h)
+{
+  CGColorSpaceRef lut;
+  CGImageRef image;
+
+  CGContextSaveGState(fl_gc);
+
+  // Same coordinate handling as in draw()
+  CGContextConcatCTM(fl_gc, CGAffineTransformInvert(CGContextGetCTM(fl_gc)));
+  dst_y = Fl_Window::current()->h() - (dst_y + scaled_h);
+
+  lut = cocoa_win_color_space(Fl_Window::current());
+  image = create_image(lut, data, width(), height(), true);
+
+  // The whole image is always drawn, and FLTK's clipping limits the work
+  // to the damaged area, so partial updates cannot leave seams
+  CGContextSetBlendMode(fl_gc, kCGBlendModeCopy);
+  CGContextSetInterpolationQuality(fl_gc, kCGInterpolationHigh);
+  CGContextDrawImage(fl_gc, CGRectMake(dst_x, dst_y, scaled_w, scaled_h),
+                     image);
+
+  CGImageRelease(image);
+  CGColorSpaceRelease(lut);
+
+  CGContextRestoreGState(fl_gc);
+}
+
 void Surface::blend(int src_x, int src_y, int dst_x, int dst_y,
                     int dst_w, int dst_h, int a)
 {

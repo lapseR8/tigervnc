@@ -435,6 +435,13 @@ void Viewport::draw()
   if ((W == 0) || (H == 0))
     return;
 
+#if defined(__APPLE__)
+  if (isScaled()) {
+    frameBuffer->drawScaled(x(), y(), w(), h());
+    return;
+  }
+#endif
+
   frameBuffer->draw(X - x(), Y - y(), X, Y, W, H);
 }
 
@@ -977,7 +984,7 @@ void Viewport::initContextMenu()
   fltk_menu_add(contextMenu, p_("ContextMenu|", "Resize &window to session"),
                 0, nullptr, (void*)ID_RESIZE,
                 (window()->fullscreen_active()?FL_MENU_INACTIVE:0));
-#if defined(WIN32)
+#if defined(WIN32) || defined(__APPLE__)
   fltk_menu_add(contextMenu, p_("ContextMenu|", "Sca&le to window"),
                 0, nullptr, (void*)ID_SCALE,
                 FL_MENU_TOGGLE | (scaleToWindow?FL_MENU_VALUE:0) |

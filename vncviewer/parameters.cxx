@@ -187,7 +187,7 @@ core::BoolParameter
 core::BoolParameter
   scaleToWindow("ScaleToWindow",
                 "Scale the remote desktop to fit the local window. "
-                "Takes precedence over RemoteResize (Windows only)",
+                "Takes precedence over RemoteResize (Windows and macOS)",
                 true);
 
 core::BoolParameter

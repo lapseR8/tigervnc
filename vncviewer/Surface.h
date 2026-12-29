@@ -52,6 +52,10 @@ public:
   void drawScaled(Surface* dst, int dst_x, int dst_y,
                   int scaled_w, int scaled_h,
                   int clip_x, int clip_y, int clip_w, int clip_h);
+#elif defined(__APPLE__)
+  // Draw the whole surface at (dst_x, dst_y) in the current window,
+  // resized to scaled_w x scaled_h
+  void drawScaled(int dst_x, int dst_y, int scaled_w, int scaled_h);
 #endif
 
   void blend(int src_x, int src_y, int dst_x, int dst_y,

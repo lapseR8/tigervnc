@@ -468,8 +468,10 @@ void DesktopWindow::setCursorPos(const core::Point& pos)
                y_root() + viewport->y());
 #elif defined(__APPLE__)
   CGPoint new_pos;
-  new_pos.x = pos.x + x_root() + viewport->x();
-  new_pos.y = pos.y + y_root() + viewport->y();
+  new_pos.x = pos.x * viewport->w() / viewport->remoteWidth() +
+              x_root() + viewport->x();
+  new_pos.y = pos.y * viewport->h() / viewport->remoteHeight() +
+              y_root() + viewport->y();
   CGWarpMouseCursorPosition(new_pos);
 #else // Assume this is Xlib
   Window rootwindow = DefaultRootWindow(fl_display);
@@ -1560,7 +1562,7 @@ void DesktopWindow::remoteResize()
 
 bool DesktopWindow::scaling()
 {
-#if defined(WIN32)
+#if defined(WIN32) || defined(__APPLE__)
   return scaleToWindow;
 #else
   return false;
