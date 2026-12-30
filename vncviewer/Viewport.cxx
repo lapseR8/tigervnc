@@ -112,14 +112,29 @@ static int scrollSteps(int delta, bool horizontal, bool appleServer)
   SystemParametersInfo(horizontal ? SPI_GETWHEELSCROLLCHARS
                                   : SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
 
+  // A spin is several notches at once, or one soon after another in the
+  // same direction
+  static DWORD lastTime[2];
+  static int lastDelta[2];
+  DWORD now = GetMessageTime();
+  bool spinning = (abs(delta) > 1) ||
+                  ((delta * lastDelta[horizontal] > 0) &&
+                   (now - lastTime[horizontal] < 100));
+  lastTime[horizontal] = now;
+  lastDelta[horizontal] = delta;
+
   notches = abs(delta);
   // Windows can also be set to scroll a whole page per notch
   perNotch = (lines == WHEEL_PAGESCROLL) ? 20 : lines;
 
   // macOS screen sharing moves only a few pixels for each step, so it
   // takes several for each line. 8.4 was settled on by trying it.
-  if (appleServer)
+  if (appleServer) {
     perNotch = (perNotch * 42 + 2) / 5;
+    // and another 30% when the wheel is spun quickly
+    if (spinning)
+      perNotch = (perNotch * 13 + 5) / 10;
+  }
 #else
   // Elsewhere the size of the delta is not a notch count
   (void)horizontal;

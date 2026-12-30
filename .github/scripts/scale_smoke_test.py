@@ -177,7 +177,7 @@ def system_parameter(action):
     return value.value
 
 
-def scroll(hwnd, flag, deltas, bit, want, what):
+def scroll(hwnd, flag, deltas, bit, want, what, gap=0.3):
     """Turn the wheel and count the presses of each wheel button received."""
     left, top, cw, ch = client_area(hwnd)
     user32.SetForegroundWindow(hwnd)
@@ -186,7 +186,7 @@ def scroll(hwnd, flag, deltas, bit, want, what):
     buttons.clear()
     for delta in deltas:
         user32.mouse_event(flag, 0, 0, delta, 0)
-        time.sleep(0.3)
+        time.sleep(gap)
     time.sleep(1.5)
     seen = list(buttons)
     presses = {b: sum(1 for old, new in zip([0] + seen, seen)
@@ -280,9 +280,17 @@ def check_scrolling(exe, log, shots, viewer, hwnd):
     def mac(n):
         return (n * 42 + 2) // 5
 
+    def spun(n):
+        return (mac(n) * 13 + 5) // 10
+
     try:
         scroll(hwnd, WHEEL, [-120], WHEEL_DOWN, mac(lines), "Mac, one notch")
-        scroll(hwnd, WHEEL, [360], WHEEL_UP, 3 * mac(lines), "Mac, fast spin")
+        scroll(hwnd, WHEEL, [360], WHEEL_UP, 3 * spun(lines), "Mac, fast spin")
+        # Only notches that follow closely on another are boosted
+        scroll(hwnd, WHEEL, [-120] * 5, WHEEL_DOWN,
+               mac(lines) + 4 * spun(lines), "Mac, quick notches", gap=0.02)
+        scroll(hwnd, WHEEL, [-120] * 3, WHEEL_DOWN, 3 * mac(lines),
+               "Mac, slow notches")
         scroll(hwnd, HWHEEL, [120], WHEEL_RIGHT, mac(chars), "Mac, sideways")
         user32.SystemParametersInfoW(0x69, 5, None, 0)
         try:
